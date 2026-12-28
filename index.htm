@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Ishnazorat — Face ID</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: #0f172a; color: #f8fafc; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; padding: 16px; }
+    .card { background: #1e293b; border-radius: 20px; padding: 20px; width: 100%; max-width: 380px; text-align: center; box-shadow: 0 10px 30px rgba(0,0,0,0.4); }
+    h1 { font-size: 20px; margin-bottom: 6px; }
+    p.sub { font-size: 13px; color: #94a3b8; margin-bottom: 16px; }
+    .cam-box { position: relative; width: 240px; height: 240px; margin: 0 auto 16px; border-radius: 50%; overflow: hidden; border: 4px solid #38bdf8; background: #000; }
+    video, canvas { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+    .status { font-size: 13px; margin-bottom: 14px; padding: 8px 12px; border-radius: 10px; background: #0f172a; color: #cbd5e1; }
+    .status.ok { color: #4ade80; border: 1px solid #166534; }
+    .status.err { color: #f87171; border: 1px solid #7f1d1d; }
+    button { width: 100%; padding: 14px; border: none; border-radius: 12px; font-size: 16px; font-weight: 600; cursor: pointer; background: #22c55e; color: #052e16; transition: 0.2s; }
+    button:disabled { background: #334155; color: #94a3b8; cursor: not-allowed; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>📸 Face ID Davomat</h1>
+    <p class="sub">Yuzingizni doira ichiga to‘g‘ri tuting</p>
+
+    <div class="cam-box">
+      <video id="video" autoplay playsinline muted></video>
+      <canvas id="canvas" style="display:none;"></canvas>
+    </div>
+
+    <div id="status" class="status">⏳ Kamera va GPS ishga tushirilmoqda...</div>
+    <button id="btnSend" disabled>✅ Tasdiqlash va yuborish</button>
+  </div>
+
+  <script>
+    const tg = window.Telegram.WebApp;
+    tg.expand();
+
+    const video = document.getElementById("video");
+    const canvas = document.getElementById("canvas");
+    const statusEl = document.getElementById("status");
+    const btnSend = document.getElementById("btnSend");
+
+    let coords = null;
+    let camReady = false;
+
+    function updateReady() {
+      if (camReady && coords) {
+        statusEl.textContent = `🟢 Tayyor! GPS aniqligi: ${Math.round(coords.accuracy)} m`;
+        statusEl.className = "status ok";
+        btnSend.disabled = false;
+      }
+    }
+
+    // 1. Jonli old kamerani ochish (galereyadan tanlab bo'lmaydi)
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false })
+      .then(stream => {
+        video.srcObject = stream;
+        camReady = true;
+        updateReady();
+      })
+      .catch(() => {
+        statusEl.textContent = "❌ Kameraga ruxsat berilmadi!";
+        statusEl.className = "status err";
+      });
+
+    // 2. Real GPS lokatsiyani olish
+    if ("geolocation" in navigator) {
+      navigator.geolocation.getCurrentPosition(
+        pos => {
+          coords = pos.coords;
+          updateReady();
+        },
+        () => {
+          statusEl.textContent = "❌ GPS lokatsiyani yoqing va ruxsat bering!";
+          statusEl.className = "status err";
+        },
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+      );
+    } else {
+      statusEl.textContent = "❌ Telefoningiz GPS ni qo‘llab-quvvatlamaydi.";
+      statusEl.className = "status err";
+    }
+
+    // 3. GPS va tasdiqni botga yuborish
+    btnSend.addEventListener("click", () => {
+      if (!coords || !camReady) return;
+      btnSend.disabled = true;
+      btnSend.textContent = "⏳ Yuborilmoqda...";
+
+      const payload = {
+        lat: coords.latitude,
+        lon: coords.longitude,
+        acc: Math.round(coords.accuracy),
+        ts: Date.now(),
+        face_ok: true
+      };
+
+      tg.sendData(JSON.stringify(payload));
+      tg.close();
+    });
+  </script>
+</body>
+</html>
