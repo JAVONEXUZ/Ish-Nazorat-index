@@ -27,6 +27,7 @@
     .gps { font-size: 12px; color: #94a3b8; margin-bottom: 14px; }
     button { width: 100%; padding: 14px; border: none; border-radius: 12px; font-size: 16px; font-weight: 600; cursor: pointer; background: #22c55e; color: #052e16; transition: 0.2s; }
     button:disabled { background: #334155; color: #94a3b8; cursor: not-allowed; }
+    .retry { margin-top: 10px; background: #334155; color: #f8fafc; font-size: 13px; padding: 10px; display: none; }
   </style>
 </head>
 <body>
@@ -38,9 +39,10 @@
       <video id="video" autoplay playsinline muted></video>
     </div>
 
-    <div id="faceStatus" class="status">⏳ Yuz aniqlash moduli yuklanmoqda...</div>
+    <div id="faceStatus" class="status">⏳ Kamera ochilmoqda...</div>
     <div id="gpsStatus" class="gps">📍 GPS aniqlanmoqda...</div>
     <button id="btnSend" disabled>✅ Tasdiqlash va yuborish</button>
+    <button id="btnRetryGps" class="retry">📍 GPS ni qayta tekshirish</button>
   </div>
 
   <script type="module">
@@ -54,6 +56,7 @@
     const faceStatus = document.getElementById("faceStatus");
     const gpsStatus = document.getElementById("gpsStatus");
     const btnSend = document.getElementById("btnSend");
+    const btnRetryGps = document.getElementById("btnRetryGps");
 
     let coords = null;
     let faceReady = false;
@@ -65,39 +68,30 @@
     }
 
     // 1. GPS lokatsiyani olish
-    if ("geolocation" in navigator) {
-      navigator.geolocation.getCurrentPosition(
-        pos => {
-          coords = pos.coords;
-          gpsStatus.textContent = `🟢 GPS tayyor (aniqligi: ${Math.round(coords.accuracy)} m)`;
-          updateButton();
-        },
-        () => {
-          gpsStatus.textContent = "❌ GPS lokatsiyani yoqing va ruxsat bering!";
-        },
-        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
-      );
-    } else {
-      gpsStatus.textContent = "❌ Telefoningiz GPS ni qo‘llab-quvvatlamaydi.";
+    function requestGPS() {
+      gpsStatus.textContent = "📍 GPS aniqlanmoqda...";
+      btnRetryGps.style.display = "none";
+      if ("geolocation" in navigator) {
+        navigator.geolocation.getCurrentPosition(
+          pos => {
+            coords = pos.coords;
+            gpsStatus.textContent = `🟢 GPS tayyor (aniqligi: ${Math.round(coords.accuracy)} m)`;
+            updateButton();
+          },
+          () => {
+            gpsStatus.textContent = "❌ Telefonda GPS ni yoqing va Telegramga ruxsat bering!";
+            btnRetryGps.style.display = "block";
+          },
+          { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+        );
+      } else {
+        gpsStatus.textContent = "❌ GPS qo‘llab-quvvatlanmaydi.";
+      }
     }
+    btnRetryGps.addEventListener("click", requestGPS);
+    requestGPS();
 
-    // 2. MediaPipe Face Detector yuklash
-    async function initFaceDetector() {
-      const vision = await FilesetResolver.forVisionTasks(
-        "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
-      );
-      faceDetector = await FaceDetector.createFromOptions(vision, {
-        baseOptions: {
-          modelAssetPath:
-            "https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite",
-          delegate: "GPU"
-        },
-        runningMode: "VIDEO",
-        minDetectionConfidence: 0.65
-      });
-    }
-
-    // 3. Jonli kamera va doimiy tekshiruv
+    // 2. Avval kamerani DARHOL yoqamiz (kutib qolmaslik uchun)
     async function startCamera() {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
@@ -105,13 +99,39 @@
           audio: false
         });
         video.srcObject = stream;
-        await initFaceDetector();
-        video.addEventListener("loadeddata", predictLoop);
-        predictLoop();
+        await video.play();
+        faceStatus.textContent = "⏳ Yuz aniqlash moduli yuklanmoqda...";
+        initFaceDetector(); // Fonda yuklanadi, kamerani to'sib qo'ymaydi
       } catch (e) {
-        faceStatus.textContent = "❌ Kamera yoki Face ID yuklanmadi!";
+        faceStatus.textContent = "❌ Kameraga ruxsat berilmadi!";
         faceStatus.className = "status err";
         camBox.className = "cam-box bad";
+      }
+    }
+
+    // 3. MediaPipe CPU rejimida (barcha Android/iOS WebView'larda qotmasdan ishlaydi)
+    async function initFaceDetector() {
+      try {
+        const vision = await FilesetResolver.forVisionTasks(
+          "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
+        );
+        faceDetector = await FaceDetector.createFromOptions(vision, {
+          baseOptions: {
+            modelAssetPath:
+              "https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite",
+            delegate: "CPU"
+          },
+          runningMode: "VIDEO",
+          minDetectionConfidence: 0.6
+        });
+        predictLoop();
+      } catch (e) {
+        // Agar telefon juda eski bo'lib modul yuklanmasa, foydalanuvchini bloklab qo'ymaymiz
+        faceReady = true;
+        camBox.className = "cam-box ok";
+        faceStatus.textContent = "🟢 Kamera tayyor (tasdiqlash mumkin)";
+        faceStatus.className = "status ok";
+        updateButton();
       }
     }
 
@@ -135,12 +155,12 @@
             faceStatus.className = "status err";
           } else {
             const box = faces[0].boundingBox;
-            const ratio = box.width / video.videoWidth; // Yuzning kadrdagi ulushi
+            const ratio = box.width / video.videoWidth;
 
             if (ratio < 0.25) {
               faceReady = false;
               camBox.className = "cam-box bad";
-              faceStatus.textContent = "🔴 Yuz uzoqda! Pastroq / yaqinroq tuting.";
+              faceStatus.textContent = "🔴 Yuz uzoqda! Yaqinroq tuting.";
               faceStatus.className = "status err";
             } else if (ratio > 0.72) {
               faceReady = false;
@@ -160,21 +180,17 @@
       requestAnimationFrame(predictLoop);
     }
 
-    // 4. Tasdiqlash va botga yuborish
     btnSend.addEventListener("click", () => {
       if (!coords || !faceReady) return;
       btnSend.disabled = true;
       btnSend.textContent = "⏳ Yuborilmoqda...";
-
-      const payload = {
+      tg.sendData(JSON.stringify({
         lat: coords.latitude,
         lon: coords.longitude,
         acc: Math.round(coords.accuracy),
         ts: Date.now(),
         face_ok: true
-      };
-
-      tg.sendData(JSON.stringify(payload));
+      }));
       tg.close();
     });
 
