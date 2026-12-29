@@ -16,10 +16,8 @@
       align-items: center;
       justify-content: flex-start;
       padding: 20px 16px 32px;
-      overflow: hidden;
+      overflow-x: hidden;
     }
-
-    /* iPhone Dynamic Island */
     .island {
       display: inline-flex;
       align-items: center;
@@ -31,7 +29,7 @@
       min-height: 44px;
       margin-bottom: 26px;
       box-shadow: 0 10px 30px rgba(0,0,0,0.7);
-      transition: all 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+      transition: all 0.25s ease;
       max-width: 92vw;
     }
     .island.ok { border-color: rgba(34, 197, 94, 0.75); box-shadow: 0 0 24px rgba(34, 197, 94, 0.35); }
@@ -39,58 +37,40 @@
     .island-icon { width: 18px; height: 18px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; color: #38bdf8; }
     .island.ok .island-icon { color: #22c55e; }
     .island.bad .island-icon { color: #ef4444; }
-    .island-text { font-size: 14px; font-weight: 600; letter-spacing: -0.2px; white-space: nowrap; }
+    .island-text { font-size: 14px; font-weight: 600; white-space: nowrap; }
 
-    /* Face ID Ring */
     .scanner-wrap {
       position: relative;
-      width: 274px;
-      height: 274px;
+      width: 268px;
+      height: 268px;
       display: flex;
       align-items: center;
       justify-content: center;
-      margin-bottom: 22px;
+      margin-bottom: 20px;
     }
     .ring {
       position: absolute;
       inset: 0;
       border-radius: 50%;
-      border: 4px dashed rgba(56, 189, 248, 0.55);
-      transition: border-color 0.3s, box-shadow 0.3s;
+      border: 4px dashed rgba(56, 189, 248, 0.6);
+      transition: border-color 0.25s, box-shadow 0.25s;
       animation: spin 16s linear infinite;
     }
-    .ring.ok { border-style: solid; border-color: #22c55e; box-shadow: 0 0 34px rgba(34, 197, 94, 0.45); animation: none; }
-    .ring.bad { border-style: solid; border-color: #ef4444; box-shadow: 0 0 34px rgba(239, 68, 68, 0.45); animation: none; }
+    .ring.ok { border-style: solid; border-color: #22c55e; box-shadow: 0 0 32px rgba(34, 197, 94, 0.45); animation: none; }
+    .ring.bad { border-style: solid; border-color: #ef4444; box-shadow: 0 0 32px rgba(239, 68, 68, 0.45); animation: none; }
     @keyframes spin { to { transform: rotate(360deg); } }
 
     .cam-box {
       position: relative;
-      width: 246px;
-      height: 246px;
+      width: 242px;
+      height: 242px;
       border-radius: 50%;
       overflow: hidden;
       background: #000;
     }
     video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
 
-    .scan-line {
-      position: absolute;
-      left: 0;
-      right: 0;
-      height: 3px;
-      background: linear-gradient(90deg, transparent, #38bdf8, transparent);
-      box-shadow: 0 0 12px #38bdf8;
-      animation: scan 2.4s ease-in-out infinite;
-      opacity: 0.75;
-    }
-    .ring.ok ~ .cam-box .scan-line { display: none; }
-    @keyframes scan {
-      0% { top: 8%; }
-      50% { top: 88%; }
-      100% { top: 8%; }
-    }
-
-    .title { font-size: 21px; font-weight: 700; margin-bottom: 6px; letter-spacing: -0.3px; }
+    .title { font-size: 21px; font-weight: 700; margin-bottom: 6px; }
     .subtitle { font-size: 13px; color: #94a3b8; margin-bottom: 18px; text-align: center; }
 
     .gps-pill {
@@ -103,7 +83,7 @@
       border: 1px solid rgba(255,255,255,0.1);
       padding: 8px 14px;
       border-radius: 999px;
-      margin-bottom: 22px;
+      margin-bottom: 20px;
     }
     .gps-pill svg { width: 14px; height: 14px; color: #38bdf8; flex-shrink: 0; }
     .gps-pill.ok svg { color: #22c55e; }
@@ -120,7 +100,7 @@
       cursor: pointer;
       background: #22c55e;
       color: #052e16;
-      transition: transform 0.15s, opacity 0.2s, background 0.2s;
+      transition: transform 0.15s, opacity 0.2s;
     }
     button:active { transform: scale(0.98); }
     button:disabled { background: #1e293b; color: #64748b; border: 1px solid #334155; cursor: not-allowed; }
@@ -130,7 +110,6 @@
 </head>
 <body>
 
-  <!-- iPhone Dynamic Island (custom SVG icon) -->
   <div id="island" class="island">
     <span id="islandIcon" class="island-icon"></span>
     <span id="islandText" class="island-text">Kamera ochilmoqda...</span>
@@ -140,7 +119,6 @@
     <div id="ring" class="ring"></div>
     <div class="cam-box">
       <video id="video" autoplay playsinline muted></video>
-      <div class="scan-line"></div>
     </div>
   </div>
 
@@ -159,9 +137,7 @@
   <button id="btnRetryGps" class="retry">Joylashuvni qayta tekshirish</button>
   <canvas id="canvas"></canvas>
 
-  <script type="module">
-    import { FaceDetector, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
-
+  <script>
     const API_URL = "https://ish-nazorat-bot-w8dn.onrender.com/api/checkin";
     const tg = window.Telegram.WebApp;
     tg.expand();
@@ -184,9 +160,7 @@
     const btnRetryGps = document.getElementById("btnRetryGps");
 
     let coords = null;
-    let faceReady = false;
-    let faceDetector = null;
-    let lastVideoTime = -1;
+    let camReady = false;
 
     function setState(mode, text) {
       island.className = "island " + mode;
@@ -196,7 +170,7 @@
     }
 
     function updateButton() {
-      btnSend.disabled = !(faceReady && coords);
+      btnSend.disabled = !(camReady && coords);
     }
 
     setState("", "Kamera ochilmoqda...");
@@ -218,7 +192,7 @@
             gpsText.textContent = "Telefonda joylashuvni (GPS) yoqing";
             btnRetryGps.style.display = "block";
           },
-          { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+          { enableHighAccuracy: false, timeout: 15000, maximumAge: 30000 }
         );
       } else {
         gpsPill.className = "gps-pill bad";
@@ -228,78 +202,35 @@
     btnRetryGps.addEventListener("click", requestGPS);
     requestGPS();
 
+    // Eng sodda va barcha telefonlarda 1 soniyada ishlaydigan kamera so'rovi
     async function startCamera() {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: "user", width: { ideal: 480 }, height: { ideal: 480 } },
+          video: { facingMode: "user" },
           audio: false
         });
         video.srcObject = stream;
         await video.play();
-        setState("", "Face ID tayyorlanmoqda...");
-        initFaceDetector();
-      } catch (e) {
-        setState("bad", "Kameraga ruxsat berilmadi");
-      }
-    }
-
-    async function initFaceDetector() {
-      try {
-        const vision = await FilesetResolver.forVisionTasks(
-          "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
-        );
-        faceDetector = await FaceDetector.createFromOptions(vision, {
-          baseOptions: {
-            modelAssetPath:
-              "https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite",
-            delegate: "CPU"
-          },
-          runningMode: "VIDEO",
-          minDetectionConfidence: 0.6
-        });
-        predictLoop();
-      } catch (e) {
-        faceReady = true;
-        setState("ok", "Tayyor");
+        camReady = true;
+        setState("ok", "Kamera tayyor");
         updateButton();
-      }
-    }
-
-    function predictLoop() {
-      if (faceDetector && video.readyState >= 2) {
-        const now = performance.now();
-        if (video.currentTime !== lastVideoTime) {
-          lastVideoTime = video.currentTime;
-          const result = faceDetector.detectForVideo(video, now);
-          const faces = result.detections || [];
-
-          if (faces.length === 0) {
-            faceReady = false;
-            setState("bad", "Yuz topilmadi");
-          } else if (faces.length > 1) {
-            faceReady = false;
-            setState("bad", "Faqat 1 ta yuz bo'lsin");
-          } else {
-            const ratio = faces[0].boundingBox.width / video.videoWidth;
-            if (ratio < 0.25) {
-              faceReady = false;
-              setState("bad", "Yuz uzoqda — yaqinroq");
-            } else if (ratio > 0.72) {
-              faceReady = false;
-              setState("bad", "Juda yaqin — uzoqlashing");
-            } else {
-              faceReady = true;
-              setState("ok", "Yuz tasdiqlandi");
-            }
-          }
+      } catch (e) {
+        // Fallback: facingMode siz urinib ko'ramiz
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+          video.srcObject = stream;
+          await video.play();
+          camReady = true;
+          setState("ok", "Kamera tayyor");
           updateButton();
+        } catch (err) {
+          setState("bad", "Kameraga ruxsat bering");
         }
       }
-      requestAnimationFrame(predictLoop);
     }
 
     btnSend.addEventListener("click", async () => {
-      if (!coords || !faceReady) return;
+      if (!coords || !camReady) return;
       btnSend.disabled = true;
       btnSend.textContent = "Yuborilmoqda...";
 
@@ -309,7 +240,7 @@
       ctx.translate(400, 0);
       ctx.scale(-1, 1);
       ctx.drawImage(video, 0, 0, 400, 400);
-      const imageBase64 = canvas.toDataURL("image/jpeg", 0.75);
+      const imageBase64 = canvas.toDataURL("image/jpeg", 0.72);
 
       const tgUser = tg.initDataUnsafe?.user || {};
       const payload = {
@@ -329,12 +260,11 @@
         });
         if (res.ok) {
           setState("ok", "Davomat qabul qilindi");
-          setTimeout(() => tg.close(), 700);
+          setTimeout(() => tg.close(), 600);
           return;
         }
       } catch (e) {}
 
-      // Zaxira: agar API vaqtinchalik band bo'lsa, sendData orqali yuboradi
       tg.sendData(JSON.stringify({
         lat: coords.latitude,
         lon: coords.longitude,
