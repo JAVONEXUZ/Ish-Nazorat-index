@@ -71,9 +71,7 @@
       align-items: center;
       justify-content: center;
     }
-    video, #preview { width: 100%; height: 100%; object-fit: cover; }
-    video { transform: scaleX(-1); }
-    #preview { display: none; }
+    video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); display: none; }
     #camPlaceholder { color: #38bdf8; display: flex; flex-direction: column; align-items: center; gap: 10px; font-size: 13px; }
 
     .title { font-size: 21px; font-weight: 700; margin-bottom: 6px; }
@@ -95,7 +93,7 @@
     .gps-pill.ok svg { color: #22c55e; }
     .gps-pill.bad svg { color: #ef4444; }
 
-    button, .btn-cam {
+    button {
       width: 100%;
       max-width: 320px;
       padding: 15px;
@@ -104,15 +102,12 @@
       font-size: 16px;
       font-weight: 600;
       cursor: pointer;
-      text-align: center;
-      display: block;
       transition: transform 0.15s, opacity 0.2s;
     }
     #btnSend { background: #22c55e; color: #052e16; }
     #btnSend:disabled { background: #1e293b; color: #64748b; border: 1px solid #334155; cursor: not-allowed; }
-    .btn-cam { background: #0ea5e9; color: #082f49; margin-bottom: 10px; display: none; }
     .retry { margin-top: 10px; background: rgba(255,255,255,0.08); color: #f8fafc; font-size: 13px; padding: 11px; display: none; }
-    input[type="file"], canvas { display: none; }
+    canvas { display: none; }
   </style>
 </head>
 <body>
@@ -132,8 +127,7 @@
         </svg>
         <span>Face ID</span>
       </div>
-      <video id="video" autoplay playsinline muted style="display:none;"></video>
-      <img id="preview" alt="Selfi" />
+      <video id="video" autoplay playsinline muted></video>
     </div>
   </div>
 
@@ -148,11 +142,8 @@
     <span id="gpsText">Joylashuv aniqlanmoqda...</span>
   </div>
 
-  <!-- Zaxira kamera tugmasi (100% barcha telefonlarda ishlaydi) -->
-  <label for="nativeCam" id="btnNativeCam" class="btn-cam">Kamerani ochish (Selfi)</label>
-  <input type="file" id="nativeCam" accept="image/*" capture="user" />
-
   <button id="btnSend" disabled>Tasdiqlash va yuborish</button>
+  <button id="btnRetryCam" class="retry">Kamerani qayta yoqish</button>
   <button id="btnRetryGps" class="retry">Joylashuvni qayta tekshirish</button>
   <canvas id="canvas"></canvas>
 
@@ -172,19 +163,16 @@
     const islandText = document.getElementById("islandText");
     const ring = document.getElementById("ring");
     const video = document.getElementById("video");
-    const preview = document.getElementById("preview");
     const camPlaceholder = document.getElementById("camPlaceholder");
     const canvas = document.getElementById("canvas");
     const gpsPill = document.getElementById("gpsPill");
     const gpsText = document.getElementById("gpsText");
     const btnSend = document.getElementById("btnSend");
-    const btnNativeCam = document.getElementById("btnNativeCam");
-    const nativeCam = document.getElementById("nativeCam");
+    const btnRetryCam = document.getElementById("btnRetryCam");
     const btnRetryGps = document.getElementById("btnRetryGps");
 
     let coords = null;
-    let liveCamReady = false;
-    let capturedBase64 = null;
+    let camReady = false;
 
     function setState(mode, text) {
       island.className = "island " + mode;
@@ -194,16 +182,10 @@
     }
 
     function updateButton() {
-      btnSend.disabled = !((liveCamReady || capturedBase64) && coords);
+      btnSend.disabled = !(camReady && coords);
     }
 
-    function showNativeFallback(msg) {
-      if (liveCamReady || capturedBase64) return;
-      setState("", msg || "Kamerani oching");
-      btnNativeCam.style.display = "block";
-    }
-
-    setState("", "Kamera ochilmoqda...");
+    setState("", "Kameraga ruxsat bering...");
 
     function requestGPS() {
       gpsPill.className = "gps-pill";
@@ -226,75 +208,44 @@
         );
       }
     }
-    btnRetryGps.addEventListener("click", requestGPS);
-    requestGPS();
 
-    // 3 soniyada jonli kamera ochilmasa, 100% ishlaydigan telefon kamerasi tugmasini chiqaramiz
-    const fallbackTimer = setTimeout(() => {
-      if (!liveCamReady) showNativeFallback("Selfi olish uchun tugmani bosing");
-    }, 3000);
-
-    if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-      navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false })
-        .then(async stream => {
-          clearTimeout(fallbackTimer);
-          video.srcObject = stream;
-          await video.play();
-          camPlaceholder.style.display = "none";
-          video.style.display = "block";
-          liveCamReady = true;
-          setState("ok", "Kamera tayyor");
-          updateButton();
-        })
-        .catch(() => {
-          clearTimeout(fallbackTimer);
-          showNativeFallback("Selfi olish uchun tugmani bosing");
+    async function startCamera() {
+      btnRetryCam.style.display = "none";
+      setState("", "Kameraga ruxsat bering...");
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "user" },
+          audio: false
         });
-    } else {
-      clearTimeout(fallbackTimer);
-      showNativeFallback("Selfi olish uchun tugmani bosing");
+        video.srcObject = stream;
+        await video.play();
+        camPlaceholder.style.display = "none";
+        video.style.display = "block";
+        camReady = true;
+        setState("ok", "Kamera tayyor");
+        updateButton();
+        requestGPS(); // Kamera ochilgandan keyin GPS so'raladi (oynalar ustma-ust tushmaydi!)
+      } catch (e) {
+        setState("bad", "Kameraga ruxsat berilmadi");
+        btnRetryCam.style.display = "block";
+      }
     }
 
-    // Zaxira kamera orqali rasm olinganda
-    nativeCam.addEventListener("change", (e) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = (ev) => {
-        const img = new Image();
-        img.onload = () => {
-          canvas.width = 400;
-          canvas.height = 400;
-          const ctx = canvas.getContext("2d");
-          ctx.drawImage(img, 0, 0, 400, 400);
-          capturedBase64 = canvas.toDataURL("image/jpeg", 0.72);
-          camPlaceholder.style.display = "none";
-          video.style.display = "none";
-          preview.src = capturedBase64;
-          preview.style.display = "block";
-          setState("ok", "Rasm tayyor");
-          updateButton();
-        };
-        img.src = ev.target.result;
-      };
-      reader.readAsDataURL(file);
-    });
+    btnRetryCam.addEventListener("click", startCamera);
+    btnRetryGps.addEventListener("click", requestGPS);
 
     btnSend.addEventListener("click", async () => {
-      if (!coords || (!liveCamReady && !capturedBase64)) return;
+      if (!coords || !camReady) return;
       btnSend.disabled = true;
       btnSend.textContent = "Yuborilmoqda...";
 
-      let imageBase64 = capturedBase64;
-      if (!imageBase64 && liveCamReady) {
-        canvas.width = 400;
-        canvas.height = 400;
-        const ctx = canvas.getContext("2d");
-        ctx.translate(400, 0);
-        ctx.scale(-1, 1);
-        ctx.drawImage(video, 0, 0, 400, 400);
-        imageBase64 = canvas.toDataURL("image/jpeg", 0.72);
-      }
+      canvas.width = 400;
+      canvas.height = 400;
+      const ctx = canvas.getContext("2d");
+      ctx.translate(400, 0);
+      ctx.scale(-1, 1);
+      ctx.drawImage(video, 0, 0, 400, 400);
+      const imageBase64 = canvas.toDataURL("image/jpeg", 0.72);
 
       const tgUser = tg.initDataUnsafe?.user || {};
       try {
@@ -326,6 +277,8 @@
       }));
       tg.close();
     });
+
+    startCamera();
   </script>
 </body>
 </html>
