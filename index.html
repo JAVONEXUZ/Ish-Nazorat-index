@@ -66,9 +66,15 @@
       height: 242px;
       border-radius: 50%;
       overflow: hidden;
-      background: #000;
+      background: #0f172a;
+      display: flex;
+      align-items: center;
+      justify-content: center;
     }
-    video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+    video, #preview { width: 100%; height: 100%; object-fit: cover; }
+    video { transform: scaleX(-1); }
+    #preview { display: none; }
+    #camPlaceholder { color: #38bdf8; display: flex; flex-direction: column; align-items: center; gap: 10px; font-size: 13px; }
 
     .title { font-size: 21px; font-weight: 700; margin-bottom: 6px; }
     .subtitle { font-size: 13px; color: #94a3b8; margin-bottom: 18px; text-align: center; }
@@ -89,7 +95,7 @@
     .gps-pill.ok svg { color: #22c55e; }
     .gps-pill.bad svg { color: #ef4444; }
 
-    button {
+    button, .btn-cam {
       width: 100%;
       max-width: 320px;
       padding: 15px;
@@ -98,14 +104,15 @@
       font-size: 16px;
       font-weight: 600;
       cursor: pointer;
-      background: #22c55e;
-      color: #052e16;
+      text-align: center;
+      display: block;
       transition: transform 0.15s, opacity 0.2s;
     }
-    button:active { transform: scale(0.98); }
-    button:disabled { background: #1e293b; color: #64748b; border: 1px solid #334155; cursor: not-allowed; }
+    #btnSend { background: #22c55e; color: #052e16; }
+    #btnSend:disabled { background: #1e293b; color: #64748b; border: 1px solid #334155; cursor: not-allowed; }
+    .btn-cam { background: #0ea5e9; color: #082f49; margin-bottom: 10px; display: none; }
     .retry { margin-top: 10px; background: rgba(255,255,255,0.08); color: #f8fafc; font-size: 13px; padding: 11px; display: none; }
-    canvas { display: none; }
+    input[type="file"], canvas { display: none; }
   </style>
 </head>
 <body>
@@ -118,7 +125,15 @@
   <div class="scanner-wrap">
     <div id="ring" class="ring"></div>
     <div class="cam-box">
-      <video id="video" autoplay playsinline muted></video>
+      <div id="camPlaceholder">
+        <svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 8V6a2 2 0 0 1 2-2h2M4 16v2a2 2 0 0 0 2 2h2M16 4h2a2 2 0 0 1 2 2v2M16 20h2a2 2 0 0 0 2-2v-2"/>
+          <path d="M9 10v1M15 10v1M9.5 15a3.5 3.5 0 0 0 5 0"/>
+        </svg>
+        <span>Face ID</span>
+      </div>
+      <video id="video" autoplay playsinline muted style="display:none;"></video>
+      <img id="preview" alt="Selfi" />
     </div>
   </div>
 
@@ -132,6 +147,10 @@
     </svg>
     <span id="gpsText">Joylashuv aniqlanmoqda...</span>
   </div>
+
+  <!-- Zaxira kamera tugmasi (100% barcha telefonlarda ishlaydi) -->
+  <label for="nativeCam" id="btnNativeCam" class="btn-cam">Kamerani ochish (Selfi)</label>
+  <input type="file" id="nativeCam" accept="image/*" capture="user" />
 
   <button id="btnSend" disabled>Tasdiqlash va yuborish</button>
   <button id="btnRetryGps" class="retry">Joylashuvni qayta tekshirish</button>
@@ -153,14 +172,19 @@
     const islandText = document.getElementById("islandText");
     const ring = document.getElementById("ring");
     const video = document.getElementById("video");
+    const preview = document.getElementById("preview");
+    const camPlaceholder = document.getElementById("camPlaceholder");
     const canvas = document.getElementById("canvas");
     const gpsPill = document.getElementById("gpsPill");
     const gpsText = document.getElementById("gpsText");
     const btnSend = document.getElementById("btnSend");
+    const btnNativeCam = document.getElementById("btnNativeCam");
+    const nativeCam = document.getElementById("nativeCam");
     const btnRetryGps = document.getElementById("btnRetryGps");
 
     let coords = null;
-    let camReady = false;
+    let liveCamReady = false;
+    let capturedBase64 = null;
 
     function setState(mode, text) {
       island.className = "island " + mode;
@@ -170,7 +194,13 @@
     }
 
     function updateButton() {
-      btnSend.disabled = !(camReady && coords);
+      btnSend.disabled = !((liveCamReady || capturedBase64) && coords);
+    }
+
+    function showNativeFallback(msg) {
+      if (liveCamReady || capturedBase64) return;
+      setState("", msg || "Kamerani oching");
+      btnNativeCam.style.display = "block";
     }
 
     setState("", "Kamera ochilmoqda...");
@@ -194,73 +224,95 @@
           },
           { enableHighAccuracy: false, timeout: 15000, maximumAge: 30000 }
         );
-      } else {
-        gpsPill.className = "gps-pill bad";
-        gpsText.textContent = "GPS qo'llab-quvvatlanmaydi";
       }
     }
     btnRetryGps.addEventListener("click", requestGPS);
     requestGPS();
 
-    // Eng sodda va barcha telefonlarda 1 soniyada ishlaydigan kamera so'rovi
-    async function startCamera() {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: "user" },
-          audio: false
-        });
-        video.srcObject = stream;
-        await video.play();
-        camReady = true;
-        setState("ok", "Kamera tayyor");
-        updateButton();
-      } catch (e) {
-        // Fallback: facingMode siz urinib ko'ramiz
-        try {
-          const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+    // 3 soniyada jonli kamera ochilmasa, 100% ishlaydigan telefon kamerasi tugmasini chiqaramiz
+    const fallbackTimer = setTimeout(() => {
+      if (!liveCamReady) showNativeFallback("Selfi olish uchun tugmani bosing");
+    }, 3000);
+
+    if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+      navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false })
+        .then(async stream => {
+          clearTimeout(fallbackTimer);
           video.srcObject = stream;
           await video.play();
-          camReady = true;
+          camPlaceholder.style.display = "none";
+          video.style.display = "block";
+          liveCamReady = true;
           setState("ok", "Kamera tayyor");
           updateButton();
-        } catch (err) {
-          setState("bad", "Kameraga ruxsat bering");
-        }
-      }
+        })
+        .catch(() => {
+          clearTimeout(fallbackTimer);
+          showNativeFallback("Selfi olish uchun tugmani bosing");
+        });
+    } else {
+      clearTimeout(fallbackTimer);
+      showNativeFallback("Selfi olish uchun tugmani bosing");
     }
 
+    // Zaxira kamera orqali rasm olinganda
+    nativeCam.addEventListener("change", (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const img = new Image();
+        img.onload = () => {
+          canvas.width = 400;
+          canvas.height = 400;
+          const ctx = canvas.getContext("2d");
+          ctx.drawImage(img, 0, 0, 400, 400);
+          capturedBase64 = canvas.toDataURL("image/jpeg", 0.72);
+          camPlaceholder.style.display = "none";
+          video.style.display = "none";
+          preview.src = capturedBase64;
+          preview.style.display = "block";
+          setState("ok", "Rasm tayyor");
+          updateButton();
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    });
+
     btnSend.addEventListener("click", async () => {
-      if (!coords || !camReady) return;
+      if (!coords || (!liveCamReady && !capturedBase64)) return;
       btnSend.disabled = true;
       btnSend.textContent = "Yuborilmoqda...";
 
-      canvas.width = 400;
-      canvas.height = 400;
-      const ctx = canvas.getContext("2d");
-      ctx.translate(400, 0);
-      ctx.scale(-1, 1);
-      ctx.drawImage(video, 0, 0, 400, 400);
-      const imageBase64 = canvas.toDataURL("image/jpeg", 0.72);
+      let imageBase64 = capturedBase64;
+      if (!imageBase64 && liveCamReady) {
+        canvas.width = 400;
+        canvas.height = 400;
+        const ctx = canvas.getContext("2d");
+        ctx.translate(400, 0);
+        ctx.scale(-1, 1);
+        ctx.drawImage(video, 0, 0, 400, 400);
+        imageBase64 = canvas.toDataURL("image/jpeg", 0.72);
+      }
 
       const tgUser = tg.initDataUnsafe?.user || {};
-      const payload = {
-        tg_id: tgUser.id,
-        tg_username: tgUser.username || "",
-        lat: coords.latitude,
-        lon: coords.longitude,
-        acc: Math.round(coords.accuracy),
-        image: imageBase64
-      };
-
       try {
         const res = await fetch(API_URL, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload)
+          body: JSON.stringify({
+            tg_id: tgUser.id,
+            tg_username: tgUser.username || "",
+            lat: coords.latitude,
+            lon: coords.longitude,
+            acc: Math.round(coords.accuracy),
+            image: imageBase64
+          })
         });
         if (res.ok) {
           setState("ok", "Davomat qabul qilindi");
-          setTimeout(() => tg.close(), 600);
+          setTimeout(() => tg.close(), 500);
           return;
         }
       } catch (e) {}
@@ -274,8 +326,6 @@
       }));
       tg.close();
     });
-
-    startCamera();
   </script>
 </body>
 </html>
